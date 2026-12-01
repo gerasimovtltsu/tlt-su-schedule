@@ -57,9 +57,18 @@ internal class ScheduleScreen(
     private var lessonArea: LinearLayout? = null
 
     fun isLessonSwipeArea(x: Float, y: Float): Boolean {
-        val area = lessonArea ?: return false
+        val scroll = previousScroll ?: return false
+        val lesson = lessonArea ?: return false
         val rect = android.graphics.Rect()
-        return area.getGlobalVisibleRect(rect) && rect.contains(x.toInt(), y.toInt())
+        if (!scroll.getGlobalVisibleRect(rect) || !rect.contains(x.toInt(), y.toInt())) return false
+        // In compact mode the calendar also lives inside the ScrollView.
+        // Exclude the header and horizontal calendar, but include all blank space below lessons.
+        if (compactLayout) {
+            val location = IntArray(2)
+            lesson.getLocationOnScreen(location)
+            if (y < location[1]) return false
+        }
+        return true
     }
 
     init {
