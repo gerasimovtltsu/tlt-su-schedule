@@ -39,7 +39,8 @@ internal class ScheduleScreen(
     private val onToggleWeek: () -> Unit,
     private val onRefresh: () -> Unit,
     private val onSettings: () -> Unit,
-    private val onTeacher: () -> Unit
+    private val onTeacher: () -> Unit,
+    private val onSearch: () -> Unit
 ) {
     private val palette = AppPalette.current(context)
     private val bg = palette.bg
@@ -159,6 +160,7 @@ internal class ScheduleScreen(
     private fun renderHeader(parent: LinearLayout, state: ScheduleState, monday: LocalDate, id: Int) {
         val top = row()
         top.addView(label("Расписание ТГУ", if (compactLayout) 19f else 22f, palette.text, true), weight())
+        top.addView(iconButton(R.drawable.ic_search, "Поиск по ТГУ", onSearch))
         top.addView(iconButton(R.drawable.ic_refresh_modern, "Обновить", onRefresh))
         top.addView(iconButton(R.drawable.ic_settings_modern, "Настройки", onSettings).apply {
             (layoutParams as LinearLayout.LayoutParams).marginStart = dp(4)

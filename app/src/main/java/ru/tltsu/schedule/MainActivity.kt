@@ -70,7 +70,8 @@ class MainActivity : ComponentActivity() {
         screen = ScheduleScreen(
             this, findViewById<LinearLayout>(R.id.schedule_root),
             model::selectDate, model::toggleWeek, { model.refresh(true) },
-            dialogs::show, dialogs::chooseTeacher
+            dialogs::show, dialogs::chooseTeacher,
+            { startActivity(android.content.Intent(this, ru.tltsu.schedule.ui.search.UniversitySearchActivity::class.java)) }
         )
         model.state.observe(this) { state ->
             screen.render(state)
