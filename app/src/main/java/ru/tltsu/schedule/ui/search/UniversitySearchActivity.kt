@@ -41,6 +41,14 @@ class UniversitySearchActivity : Activity() {
     private var scheduleError = false
     private var lessons = emptyList<Lesson>()
     private var department = ""
+    private var scheduleTask: java.util.concurrent.Future<*>? = null
+    private val detailsWorker = Executors.newSingleThreadExecutor()
+    private var detailsTask: java.util.concurrent.Future<*>? = null
+    private var entryGeneration = 0
+    private var viewport: ScrollView? = null
+    private val weekCache = object : LinkedHashMap<Triple<String,Int,LocalDate>, List<Lesson>>(8,0.75f,true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Triple<String,Int,LocalDate>,List<Lesson>>?): Boolean = size > 12
+    }
     private lateinit var root: LinearLayout
     private lateinit var list: ListView
     private lateinit var status: TextView
@@ -86,6 +94,10 @@ class UniversitySearchActivity : Activity() {
     }
     private fun searchScreen() {
         selected = null
+        entryGeneration++
+        scheduleTask?.cancel(true)
+        detailsTask?.cancel(true)
+        viewport = null
         initRoot("Поиск по ТГУ") { finish() }
         val tabs = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
         for ((key,name) in listOf("teacher" to "Преподаватели","classroom" to "Аудитории","group" to "Группы")) {
@@ -158,38 +170,40 @@ class UniversitySearchActivity : Activity() {
     private fun openEntry(entry: DirectoryEntry) {
         selected = entry
         date = today(); allWeek = false; department = ""; lessons = emptyList()
-        if (entry.type == "classroom") {
-            generation++
-            initRoot(entry.name) { searchScreen() }
-            root.addView(text("Аудитория найдена в официальном справочнике."))
-            root.addView(text("Просмотр занятости пока недоступен: API расписания аудиторий ещё не подтверждён.",14f,palette.muted))
-            return
+        val detailToken = ++entryGeneration
+        detailsTask?.cancel(true)
+        detailsTask = detailsWorker.submit {
+            val value = runCatching { DirectoryApi.entryDetails(entry) }.getOrDefault("")
+            main.post {
+                if (!isDestroyed && !isFinishing && detailToken == entryGeneration && selected == entry) {
+                    department = value
+                    scheduleScreen()
+                }
+            }
         }
         loadSchedule()
     }
-    private fun loadSchedule() {
+    private fun loadSchedule(force: Boolean = false) {
         val entry = selected ?: return
         val token = ++generation
         val monday = week(date)
-        scheduleLoading = true; scheduleError = false; lessons = emptyList()
+        val key = Triple(entry.type, entry.id, monday)
+        scheduleTask?.cancel(true)
+        val saved = weekCache[key]
+        scheduleLoading = saved == null || force
+        scheduleError = false
+        lessons = saved.orEmpty()
         scheduleScreen()
-        worker.execute {
+        if (saved != null && !force) return
+        scheduleTask = worker.submit {
             val result = runCatching {
-                ScheduleParser.parse(ScheduleApi.load(if (entry.type == "group") -entry.id else entry.id,monday))
+                ScheduleParser.parse(ScheduleApi.loadByType(entry.type,entry.id,monday))
             }
             main.post {
                 if (isDestroyed || isFinishing || token != generation || selected != entry) return@post
                 scheduleLoading = false; scheduleError = result.isFailure
-                lessons = result.getOrDefault(emptyList())
+                result.getOrNull()?.let { weekCache[key] = it; lessons = it }
                 scheduleScreen()
-            }
-            if (entry.type == "teacher" && department.isBlank()) {
-                val detail = runCatching { DirectoryApi.teacherDepartment(entry.id) }.getOrDefault("")
-                main.post {
-                    if (!isDestroyed && !isFinishing && token == generation && selected == entry) {
-                        department = detail; scheduleScreen()
-                    }
-                }
             }
         }
     }
@@ -218,22 +232,26 @@ class UniversitySearchActivity : Activity() {
         val modes = LinearLayout(this)
         modes.addView(button("Сегодня") { val changed = week(date)!=week(today()); date=today(); allWeek=false; if(changed) loadSchedule() else scheduleScreen() },LinearLayout.LayoutParams(0,-2,1f))
         modes.addView(button("Неделя") { allWeek = true; scheduleScreen() },LinearLayout.LayoutParams(0,-2,1f))
+        modes.addView(button("Обновить") { loadSchedule(true) },LinearLayout.LayoutParams(0,-2,1f))
         root.addView(modes)
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(ScrollView(this).apply { addView(content); isFillViewport = true },LinearLayout.LayoutParams(-1,0,1f))
+        val scroll = ScrollView(this).apply { addView(content); isFillViewport = true }
+        viewport = scroll
+        root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         if (scheduleLoading) { content.addView(text("Загрузка расписания…")); return }
         if (scheduleError) { content.addView(text("Не удалось загрузить расписание")); content.addView(button("Повторить") { loadSchedule() }); return }
         val dates = if (allWeek) (0..6).map { monday.plusDays(it.toLong()) } else listOf(date)
         for (d in dates) {
             content.addView(text(d.toString(),16f,palette.accent))
             val daily = lessons.filter { it.date == d }
-            if (daily.isEmpty()) content.addView(text("Занятий нет",14f,palette.muted))
+            if (daily.isEmpty()) content.addView(text(if (entry.type == "classroom") "По расписанию занятий нет" else "Занятий нет",14f,palette.muted))
             for (l in daily) {
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(10),dp(8),dp(10),dp(8))
                     background = GradientDrawable().apply { setColor(palette.surface); cornerRadius = dp(palette.radius).toFloat() }
-                    addView(text(l.number.toString()+"-я пара · "+l.time(),13f,palette.muted))
+                    addView(text((if (l.number > 0) l.number.toString()+"-я пара · " else "")+l.time(),13f,palette.muted))
+                    if (entry.type == "classroom" && l.begins() <= System.currentTimeMillis() && l.ends() > System.currentTimeMillis()) addView(text("ИДЁТ ЗАНЯТИЕ",12f,palette.accent))
                     addView(text(l.name))
                     addView(text(listOf(l.room,l.type,l.groups,l.teacherName,l.note).filter { it.isNotBlank() }.joinToString(" · "),13f,palette.muted))
                 }
@@ -245,5 +263,5 @@ class UniversitySearchActivity : Activity() {
     override fun onBackPressed() {
         if (selected != null) { generation++; searchScreen() } else super.onBackPressed()
     }
-    override fun onDestroy() { generation++; worker.shutdownNow(); main.removeCallbacksAndMessages(null); super.onDestroy() }
+    override fun onDestroy() { generation++; entryGeneration++; scheduleTask?.cancel(true); detailsTask?.cancel(true); worker.shutdownNow(); detailsWorker.shutdownNow(); main.removeCallbacksAndMessages(null); super.onDestroy() }
 }

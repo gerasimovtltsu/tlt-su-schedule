@@ -9,9 +9,20 @@ internal object ScheduleApi {
     private const val ENDPOINT = "https://its.tltsu.ru/api/schedule"
 
     fun load(teacherId: Int, date: LocalDate): String {
-        val (from, to) = weekBounds(date)
         val profile = ru.tltsu.schedule.domain.model.ScheduleProfile.fromKey(teacherId)
-        val url = URL("$ENDPOINT/${profile.role.path}?${profile.role.parameter}=${profile.id}&fromDate=$from&toDate=$to")
+        return loadByType(profile.role.path, profile.id, date)
+    }
+
+    fun loadByType(type: String, id: Int, date: LocalDate): String {
+        require(id > 0)
+        val parameter = when (type) {
+            "teacher" -> "teacherId"
+            "group" -> "groupId"
+            "classroom" -> "classroomId"
+            else -> error("Unknown schedule type")
+        }
+        val (from, to) = weekBounds(date)
+        val url = URL("$ENDPOINT/$type?$parameter=$id&fromDate=$from&toDate=$to")
         val connection = url.openConnection() as HttpURLConnection
         connection.connectTimeout = 12_000
         connection.readTimeout = 15_000

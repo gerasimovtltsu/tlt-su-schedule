@@ -46,6 +46,17 @@ internal object DirectoryApi {
         prefs.edit().putString("raw",raw).putLong("updated",System.currentTimeMillis()).apply()
         return entries
     }
+    fun entryDetails(entry: DirectoryEntry): String = when (entry.type) {
+        "teacher" -> teacherDepartment(entry.id)
+        "group" -> JSONObject(get("/groups/${entry.id}")).let { x ->
+            detail(x.optJSONObject("institute")?.optString("name"), x.optString("course"))
+        }
+        "classroom" -> JSONObject(get("/classrooms/${entry.id}")).let { x ->
+            detail(x.optJSONObject("building")?.optString("name")?.let { "Корпус $it" }, x.optString("floor"))
+        }
+        else -> ""
+    }
+    private fun detail(vararg values: String?): String = values.filterNotNull().filter { it.isNotBlank() && it != "null" }.distinct().joinToString(" · ")
     fun teacherDepartment(id: Int): String {
         val d = JSONObject(get("/teachers/$id")).optJSONObject("department") ?: return ""
         return listOf(d.optJSONObject("institute")?.optString("name").orEmpty(), d.optString("name"))

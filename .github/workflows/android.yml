@@ -81,7 +81,9 @@ jobs:
           VERSION=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
           test -n "$VERSION"
           TAG="v${VERSION}-build.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
-          gh release create "$TAG" ScheduleTGU.apk \
-            --target "$GITHUB_SHA" \
-            --title "Расписание ТГУ $VERSION (сборка $GITHUB_RUN_NUMBER)" \
-            --generate-notes
+          NOTES="docs/releases/$VERSION.md"
+          if [ -f "$NOTES" ]; then
+            gh release create "$TAG" ScheduleTGU.apk --target "$GITHUB_SHA" --title "Расписание ТГУ $VERSION (сборка $GITHUB_RUN_NUMBER)" --notes-file "$NOTES"
+          else
+            gh release create "$TAG" ScheduleTGU.apk --target "$GITHUB_SHA" --title "Расписание ТГУ $VERSION (сборка $GITHUB_RUN_NUMBER)" --generate-notes
+          fi
